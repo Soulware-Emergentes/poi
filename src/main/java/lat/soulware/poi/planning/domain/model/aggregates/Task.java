@@ -5,6 +5,7 @@ import java.time.Instant;
 import lat.soulware.poi.planning.domain.model.events.TaskCompleted;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingDescriptionException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingExecutionDateException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingResponsibleException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingSubmissionIdException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingTaskCodeException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingTaskStatusException;
@@ -14,6 +15,7 @@ import lat.soulware.poi.planning.domain.model.exceptions.TaskWithoutActivityExce
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityId;
 import lat.soulware.poi.planning.domain.model.valueobjects.Description;
 import lat.soulware.poi.planning.domain.model.valueobjects.ExecutionDate;
+import lat.soulware.poi.planning.domain.model.valueobjects.PersonId;
 import lat.soulware.poi.planning.domain.model.valueobjects.SubmissionId;
 import lat.soulware.poi.planning.domain.model.valueobjects.TaskCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.TaskId;
@@ -22,7 +24,8 @@ import lat.soulware.poi.shared.domain.model.aggregates.AggregateRoot;
 import lat.soulware.poi.shared.domain.model.aggregates.PackagedAs;
 
 /**
- * Work planned under an activity, defined ahead of anyone carrying it out. A submission registers a
+ * Work planned under an activity, defined ahead of anyone carrying it out and assigned to the person
+ * responsible for it, who may be anyone in the organization. A submission registers a
  * delivery for it: which submission made it, when the work was carried out, and whatever the kind of
  * task needs to say about it. A review then confirms the delivery, which completes the task, or
  * rejects it, which leaves the task pending for another delivery.
@@ -40,6 +43,7 @@ public abstract class Task extends AggregateRoot<TaskId> {
     private final ActivityId activityId;
     private final TaskCode code;
     private final Description description;
+    private final PersonId responsible;
     private TaskStatus status;
     private SubmissionId submissionId;
     private ExecutionDate executionDate;
@@ -49,6 +53,7 @@ public abstract class Task extends AggregateRoot<TaskId> {
         ActivityId activityId,
         TaskCode code,
         Description description,
+        PersonId responsible,
         TaskStatus status,
         SubmissionId submissionId,
         ExecutionDate executionDate
@@ -62,6 +67,9 @@ public abstract class Task extends AggregateRoot<TaskId> {
         if (description == null) {
             throw new MissingDescriptionException();
         }
+        if (responsible == null) {
+            throw new MissingResponsibleException();
+        }
         if (status == null) {
             throw new MissingTaskStatusException();
         }
@@ -69,6 +77,7 @@ public abstract class Task extends AggregateRoot<TaskId> {
         this.activityId = activityId;
         this.code = code;
         this.description = description;
+        this.responsible = responsible;
         this.status = status;
         this.submissionId = submissionId;
         this.executionDate = executionDate;
@@ -204,6 +213,11 @@ public abstract class Task extends AggregateRoot<TaskId> {
 
     public Description getDescription() {
         return this.description;
+    }
+
+    /** @return the person responsible for carrying it out */
+    public PersonId getResponsible() {
+        return this.responsible;
     }
 
     public TaskStatus getStatus() {

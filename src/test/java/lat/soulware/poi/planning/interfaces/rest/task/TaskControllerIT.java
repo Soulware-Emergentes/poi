@@ -37,6 +37,7 @@ class TaskControllerIT extends PostgresIntegrationTest {
 
     private static final String FIRST_TASK = "2025-2030-01-03-0001";
     private static final String SECOND_TASK = "2025-2030-01-03-0002";
+    private static final UUID RESPONSIBLE = UUID.fromString("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70");
     private static final UUID SHEET_A = UUID.randomUUID();
     private static final UUID SHEET_B = UUID.randomUUID();
 
@@ -68,9 +69,9 @@ class TaskControllerIT extends PostgresIntegrationTest {
                 'Visitas de seguimiento a beneficiarios', 'beneficiarios con visita de seguimiento', 2500)""",
             activity, objective
         );
-        this.jdbc.update("INSERT INTO tasks (id, activity_id, code, description, kind, status, beneficiary_id) VALUES (?, ?, ?, ?, 'BENEFICIARY_FOLLOW_UP', 'PENDING', 'DNI:12345678')",
+        this.jdbc.update("INSERT INTO tasks (id, activity_id, code, description, kind, status, beneficiary_document_type, beneficiary_document_number, responsible_id) VALUES (?, ?, ?, ?, 'BENEFICIARY_FOLLOW_UP', 'PENDING', 'DNI', '12345678', '7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70')",
             UUID.randomUUID(), activity, FIRST_TASK, "Visita de seguimiento 1");
-        this.jdbc.update("INSERT INTO tasks (id, activity_id, code, description, kind, status, beneficiary_id) VALUES (?, ?, ?, ?, 'BENEFICIARY_FOLLOW_UP', 'PENDING', 'DNI:12345678')",
+        this.jdbc.update("INSERT INTO tasks (id, activity_id, code, description, kind, status, beneficiary_document_type, beneficiary_document_number, responsible_id) VALUES (?, ?, ?, ?, 'BENEFICIARY_FOLLOW_UP', 'PENDING', 'DNI', '12345678', '7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70')",
             UUID.randomUUID(), activity, SECOND_TASK, "Visita de seguimiento 2");
     }
 
@@ -205,11 +206,52 @@ class TaskControllerIT extends PostgresIntegrationTest {
     }
 
     @Test
-    void aTaskIsReadWithItsBeneficiary() throws Exception {
+    void aTaskIsReadWithWhatEveryKindHas() throws Exception {
         this.mockMvc.perform(get("/api/v1/tasks/{code}", FIRST_TASK).header("Authorization", SGT))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.status").value("PENDING"))
-            .andExpect(jsonPath("$.beneficiaryId").value("DNI:12345678"));
+            .andExpect(jsonPath("$.kind").value("BENEFICIARY_FOLLOW_UP"))
+            .andExpect(jsonPath("$.beneficiary").doesNotExist())
+            .andExpect(jsonPath("$.responsibleId").value("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"));
+    }
+
+    @Test
+    void aMemberListsOnlyTheTasksTheyAreResponsibleFor() throws Exception {
+        String responsible = "Bearer " + TestTokens.person(RESPONSIBLE, "member");
+        String someoneElse = "Bearer " + TestTokens.person(UUID.randomUUID(), "member");
+
+        this.mockMvc.perform(get("/api/v1/tasks").header("Authorization", responsible))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(2));
+        this.mockMvc.perform(get("/api/v1/tasks")
+                .param("responsibleId", RESPONSIBLE.toString())
+                .header("Authorization", someoneElse)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void aPlannerListsEveryTaskOrThoseOfOnePerson() throws Exception {
+        String planner = "Bearer " + TestTokens.person(UUID.randomUUID(), "planner");
+
+        this.mockMvc.perform(get("/api/v1/tasks").header("Authorization", planner))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(2));
+        this.mockMvc.perform(get("/api/v1/tasks")
+                .param("responsibleId", UUID.randomUUID().toString())
+                .header("Authorization", planner)
+            )
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.totalElements").value(0));
+    }
+
+    @Test
+    void listingTasksActingInNoRoleIsRefused() throws Exception {
+        String person = "Bearer " + TestTokens.person(RESPONSIBLE);
+
+        this.mockMvc.perform(get("/api/v1/tasks").header("Authorization", person))
+            .andExpect(status().isForbidden());
     }
 
     @Test

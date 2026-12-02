@@ -1,18 +1,24 @@
 package lat.soulware.poi.planning.domain.model.valueobjects;
 
-import lat.soulware.poi.planning.domain.model.exceptions.BlankBeneficiaryIdException;
+import lat.soulware.poi.planning.domain.model.exceptions.InvalidLegalDocumentNumberException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingLegalDocumentTypeException;
 import lat.soulware.poi.shared.domain.model.valueobjects.ValueObject;
 
 /**
- * The identity of the beneficiary a follow-up task is planned to visit.
+ * The legal document a follow-up task names its beneficiary by, as the beneficiary registry and
+ * sgt know them.
  *
- * @param value the beneficiary's identity, never blank
+ * @param type   the kind of document
+ * @param number the document number, in the shape {@code type} requires
  */
-public record BeneficiaryId(String value) implements ValueObject {
+public record BeneficiaryLegalDocument(LegalDocumentType type, String number) implements ValueObject {
 
-    public BeneficiaryId {
-        if (value == null || value.isBlank()) {
-            throw new BlankBeneficiaryIdException();
+    public BeneficiaryLegalDocument {
+        if (type == null) {
+            throw new MissingLegalDocumentTypeException();
+        }
+        if (!type.matches(number)) {
+            throw new InvalidLegalDocumentNumberException(type, number);
         }
     }
 }

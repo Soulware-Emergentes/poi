@@ -27,11 +27,14 @@ import lat.soulware.poi.support.PostgresIntegrationTest;
  * Reads pages of tasks through the query service: filtered, sorted and bounded.
  *
  * <p>Each test starts from one plan with two activities and four tasks under them, one pending and
- * three delivered on different days.
+ * three delivered on different days. The last one is another person's.
  */
 @SpringBootTest
 @Transactional
 class TasksPageIT extends PostgresIntegrationTest {
+
+    private static final UUID ONE_PERSON = UUID.fromString("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70");
+    private static final UUID ANOTHER_PERSON = UUID.fromString("0c9e8d7f-6a5b-4c3d-8e2f-1a0b9c8d7e6f");
 
     @Autowired
     private TaskQueryService taskQueryService;
@@ -57,10 +60,10 @@ class TasksPageIT extends PostgresIntegrationTest {
         UUID first = this.storeActivity(objective, "2025-2030-01-01");
         UUID second = this.storeActivity(objective, "2025-2030-01-02");
 
-        this.storeTask(first, "2025-2030-01-01-0001", "PENDING", null);
-        this.storeTask(first, "2025-2030-01-01-0002", "DELIVERED", LocalDate.of(2030, 5, 1));
-        this.storeTask(first, "2025-2030-01-01-0003", "COMPLETED", LocalDate.of(2030, 6, 1));
-        this.storeTask(second, "2025-2030-01-02-0001", "DELIVERED", LocalDate.of(2030, 4, 1));
+        this.storeTask(first, "2025-2030-01-01-0001", "PENDING", null, ONE_PERSON);
+        this.storeTask(first, "2025-2030-01-01-0002", "DELIVERED", LocalDate.of(2030, 5, 1), ONE_PERSON);
+        this.storeTask(first, "2025-2030-01-01-0003", "COMPLETED", LocalDate.of(2030, 6, 1), ONE_PERSON);
+        this.storeTask(second, "2025-2030-01-02-0001", "DELIVERED", LocalDate.of(2030, 4, 1), ANOTHER_PERSON);
     }
 
     @Test
@@ -102,6 +105,16 @@ class TasksPageIT extends PostgresIntegrationTest {
     }
 
     @Test
+    void aPersonsTasksAreTheOnesTheyAreResponsibleFor() {
+        assertThat(this.codes(this.taskQueryService.page(
+            new TasksPage(null, null, null, ANOTHER_PERSON, "code", "asc", 0, 10)
+        ))).containsExactly("2025-2030-01-02-0001");
+        assertThat(this.codes(this.taskQueryService.page(
+            new TasksPage("PENDING", null, null, ONE_PERSON, "code", "asc", 0, 10)
+        ))).containsExactly("2025-2030-01-01-0001");
+    }
+
+    @Test
     void aPageHoldsItsShareAndCountsTheWholeSelection() {
         TasksPageResult page = this.page(null, null, null, "code", "asc", 1, 3);
 
@@ -135,7 +148,7 @@ class TasksPageIT extends PostgresIntegrationTest {
         int page,
         int size
     ) {
-        return this.taskQueryService.page(new TasksPage(status, code, activityCode, sort, direction, page, size));
+        return this.taskQueryService.page(new TasksPage(status, code, activityCode, null, sort, direction, page, size));
     }
 
     private List<String> codes(TasksPageResult page) {
@@ -157,13 +170,13 @@ class TasksPageIT extends PostgresIntegrationTest {
     }
 
     /** A pending task has no execution date; any other carries one, with the submission behind it. */
-    private void storeTask(UUID activity, String code, String status, LocalDate executionDate) {
+    private void storeTask(UUID activity, String code, String status, LocalDate executionDate, UUID responsible) {
         UUID submission = executionDate == null ? null : UUID.randomUUID();
         this.jdbc.update("""
             INSERT INTO tasks (id, activity_id, code, description, kind, status, submission_id, execution_date,
-                beneficiary_id)
-            VALUES (?, ?, ?, 'Visita de seguimiento', 'BENEFICIARY_FOLLOW_UP', ?, ?, ?, 'DNI:12345678')""",
-            UUID.randomUUID(), activity, code, status, submission, executionDate
+                beneficiary_document_type, beneficiary_document_number, responsible_id)
+            VALUES (?, ?, ?, 'Visita de seguimiento', 'BENEFICIARY_FOLLOW_UP', ?, ?, ?, 'DNI', '12345678', ?)""",
+            UUID.randomUUID(), activity, code, status, submission, executionDate, responsible
         );
     }
 }

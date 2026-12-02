@@ -35,7 +35,8 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
  *       under {@code /api/v1/tasks/}. Reads need the {@code tasks.read} scope and writes
  *       {@code tasks.write}, so a service granted only reads cannot change a task.</li>
  *   <li>A person's, for every other endpoint, {@code /api/v1/tasks} itself included, where people
- *       define and list tasks. Which role it needs is checked where the endpoint turns the
+ *       list tasks of every kind, and each kind's own resource, where they define and read it.
+ *       Which role it needs is checked where the endpoint turns the
  *       {@link Caller} into the actor it records.</li>
  * </ul>
  *

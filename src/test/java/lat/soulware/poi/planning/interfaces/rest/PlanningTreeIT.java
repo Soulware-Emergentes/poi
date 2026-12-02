@@ -33,7 +33,7 @@ import lat.soulware.poi.support.TestTokens;
 @AutoConfigureMockMvc
 class PlanningTreeIT extends PostgresIntegrationTest {
 
-    private static final String PERSON = "Bearer " + TestTokens.person(UUID.randomUUID());
+    private static final String PERSON = "Bearer " + TestTokens.person(UUID.randomUUID(), "planner");
 
     @Autowired
     private MockMvc mockMvc;
@@ -73,7 +73,10 @@ class PlanningTreeIT extends PostgresIntegrationTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.code").value("2025-2030-01-01-0001"))
             .andExpect(jsonPath("$.status").value("PENDING"))
-            .andExpect(jsonPath("$.beneficiaryId").value("DNI:12345678"));
+            .andExpect(jsonPath("$.kind").value("BENEFICIARY_FOLLOW_UP"))
+            .andExpect(jsonPath("$.beneficiary.documentType").value("DNI"))
+            .andExpect(jsonPath("$.beneficiary.documentNumber").value("12345678"))
+            .andExpect(jsonPath("$.responsibleId").value("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"));
     }
 
     @Test
@@ -120,7 +123,7 @@ class PlanningTreeIT extends PostgresIntegrationTest {
     void aServiceCannotDefineTasks() throws Exception {
         String service = "Bearer " + TestTokens.service("tasks.read", "tasks.write");
 
-        this.mockMvc.perform(post("/api/v1/tasks")
+        this.mockMvc.perform(post("/api/v1/beneficiary-follow-ups")
                 .header("Authorization", service)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}")
@@ -162,8 +165,9 @@ class PlanningTreeIT extends PostgresIntegrationTest {
     }
 
     private ResultActions defineTask(String activityId) throws Exception {
-        return this.define("/api/v1/tasks", """
-            {"activityId": "%s", "description": "Visita de seguimiento", "beneficiaryId": "DNI:12345678"}""".formatted(activityId)
+        return this.define("/api/v1/beneficiary-follow-ups", """
+            {"activityId": "%s", "description": "Visita de seguimiento", "beneficiaryDocumentType": "DNI", "beneficiaryDocumentNumber": "12345678",
+             "responsibleId": "7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"}""".formatted(activityId)
         );
     }
 

@@ -1,28 +1,20 @@
 package lat.soulware.poi.planning.interfaces.rest.task.mappers;
 
+import java.util.UUID;
+
 import lat.soulware.poi.planning.application.commands.task.intent.CompleteTask;
-import lat.soulware.poi.planning.application.commands.task.intent.DefineBeneficiaryFollowUpTask;
 import lat.soulware.poi.planning.application.commands.task.intent.RegisterTaskDelivery;
 import lat.soulware.poi.planning.application.commands.task.intent.ReopenTask;
 import lat.soulware.poi.planning.application.commands.task.intent.RelinkTaskDelivery;
-import lat.soulware.poi.planning.application.queries.plans.criteria.ActivityById;
-import lat.soulware.poi.planning.application.queries.plans.results.ActivityResult;
 import lat.soulware.poi.planning.application.queries.tasks.criteria.PendingTasks;
 import lat.soulware.poi.planning.application.queries.tasks.criteria.TaskByCode;
-import lat.soulware.poi.planning.application.queries.tasks.criteria.TaskById;
 import lat.soulware.poi.planning.application.queries.tasks.criteria.TasksPage;
 import lat.soulware.poi.planning.application.queries.tasks.results.PendingTasksResult;
 import lat.soulware.poi.planning.application.queries.tasks.results.TaskResult;
 import lat.soulware.poi.planning.application.queries.tasks.results.TasksPageResult;
-import lat.soulware.poi.planning.domain.model.valueobjects.ActivityCode;
-import lat.soulware.poi.planning.domain.model.valueobjects.ActivityId;
-import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryId;
-import lat.soulware.poi.planning.domain.model.valueobjects.Description;
 import lat.soulware.poi.planning.domain.model.valueobjects.ExecutionDate;
 import lat.soulware.poi.planning.domain.model.valueobjects.SubmissionId;
 import lat.soulware.poi.planning.domain.model.valueobjects.TaskCode;
-import lat.soulware.poi.planning.domain.model.valueobjects.TaskId;
-import lat.soulware.poi.planning.interfaces.rest.task.requests.DefineBeneficiaryFollowUpTaskRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.requests.RegisterDeliveryRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.requests.RelinkDeliveryRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.requests.ReviewedDeliveryRequest;
@@ -31,6 +23,8 @@ import lat.soulware.poi.planning.interfaces.rest.task.responses.PendingTasksResp
 import lat.soulware.poi.planning.interfaces.rest.task.responses.TaskResponse;
 import lat.soulware.poi.planning.interfaces.rest.task.responses.TasksPageResponse;
 import lat.soulware.poi.shared.interfaces.rest.mappers.WireMapper;
+import lat.soulware.poi.shared.interfaces.rest.security.Caller;
+import lat.soulware.poi.shared.interfaces.rest.security.Role;
 
 /** Converts what {@code TaskController} receives and answers. */
 public final class TaskWireMapper implements WireMapper {
@@ -38,32 +32,37 @@ public final class TaskWireMapper implements WireMapper {
     private TaskWireMapper() {
     }
 
-    public static ActivityById toActivityById(DefineBeneficiaryFollowUpTaskRequest request) {
-        return new ActivityById(request.activityId());
-    }
-
-    public static DefineBeneficiaryFollowUpTask toDefineBeneficiaryFollowUpTask(
-        DefineBeneficiaryFollowUpTaskRequest request,
-        ActivityResult activity
-    ) {
-        return new DefineBeneficiaryFollowUpTask(
-            new ActivityId(activity.id()),
-            ActivityCode.parse(activity.code()),
-            new Description(request.description()),
-            new BeneficiaryId(request.beneficiaryId())
-        );
-    }
-
+    /** @see #responsibleSeenBy for whose tasks the caller pages through */
     public static TasksPage toTasksPage(
+        Caller caller,
         String status,
         String code,
         String activityCode,
+        UUID responsibleId,
         String sort,
         String direction,
         int page,
         int size
     ) {
-        return new TasksPage(status, code, activityCode, sort, direction, page, size);
+        return new TasksPage(status, code, activityCode, responsibleSeenBy(caller, responsibleId), sort, direction, page, size);
+    }
+
+    /**
+     * Whose tasks a caller reads, whatever their kind. A planner, an analyst or an admin reads every
+     * task, or those of the person they ask for. A member reads only the tasks they are responsible for.
+     *
+     * @param caller        who is asking
+     * @param responsibleId the person asked for, null for anyone
+     * @return the person whose tasks to read, null for anyone's
+     * @throws lat.soulware.poi.shared.domain.model.exceptions.NotActingAsRoleException if the caller
+     *     acts in none of those roles
+     */
+    public static UUID responsibleSeenBy(Caller caller, UUID responsibleId) {
+        boolean seesEveryTask = caller.actsAs(Role.PLANNER) || caller.actsAs(Role.ANALYST);
+
+        return seesEveryTask
+            ? responsibleId
+            : caller.actingAs(Role.MEMBER);
     }
 
     public static PendingTasks toPendingTasks(String activityCode) {
@@ -86,10 +85,6 @@ public final class TaskWireMapper implements WireMapper {
         return new ReopenTask(TaskCode.parse(taskCode), new SubmissionId(request.submissionId()));
     }
 
-    public static TaskById toTaskById(TaskId taskId) {
-        return new TaskById(taskId.value());
-    }
-
     public static TaskByCode toTaskByCode(String taskCode) {
         return new TaskByCode(taskCode);
     }
@@ -106,10 +101,11 @@ public final class TaskWireMapper implements WireMapper {
         return new TaskResponse(
             result.code(),
             result.description(),
+            result.kind(),
             result.status(),
+            result.responsibleId(),
             result.submissionId(),
-            result.executionDate(),
-            result.beneficiaryId()
+            result.executionDate()
         );
     }
 
