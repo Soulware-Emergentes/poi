@@ -19,7 +19,8 @@ import lat.soulware.poi.planning.domain.model.entities.Objective;
 import lat.soulware.poi.planning.domain.model.events.TaskCompleted;
 import lat.soulware.poi.planning.domain.model.events.TaskDefined;
 import lat.soulware.poi.planning.domain.model.exceptions.ActivityNotFoundException;
-import lat.soulware.poi.planning.domain.model.exceptions.MissingBeneficiaryIdException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingBeneficiaryException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingResponsibleException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingDescriptionException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingNameException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingTargetException;
@@ -30,10 +31,12 @@ import lat.soulware.poi.planning.domain.model.exceptions.TaskNotPendingException
 import lat.soulware.poi.planning.domain.model.exceptions.TaskWithoutActivityException;
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityId;
-import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryId;
+import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryLegalDocument;
 import lat.soulware.poi.planning.domain.model.valueobjects.Description;
 import lat.soulware.poi.planning.domain.model.valueobjects.ExecutionDate;
+import lat.soulware.poi.planning.domain.model.valueobjects.LegalDocumentType;
 import lat.soulware.poi.planning.domain.model.valueobjects.MeasurementUnit;
+import lat.soulware.poi.planning.domain.model.valueobjects.PersonId;
 import lat.soulware.poi.planning.domain.model.valueobjects.Name;
 import lat.soulware.poi.planning.domain.model.valueobjects.ObjectiveCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.ObjectiveId;
@@ -133,7 +136,7 @@ class PlanningAggregatesTest {
     void aTaskIsPlannedUnderAnActivity() {
         assertThrows(
             TaskWithoutActivityException.class,
-            () -> BeneficiaryFollowUpTask.define(newTaskId(), null, code(), Optional.empty(), DESCRIBED, beneficiary())
+            () -> BeneficiaryFollowUpTask.define(newTaskId(), null, code(), Optional.empty(), DESCRIBED, beneficiary(), responsible())
         );
     }
 
@@ -145,7 +148,8 @@ class PlanningAggregatesTest {
             code(),
             Optional.empty(),
             DESCRIBED,
-            beneficiary()
+            beneficiary(),
+            responsible()
         );
 
         assertEquals(new TaskCode(code(), 1), task.getCode());
@@ -161,7 +165,8 @@ class PlanningAggregatesTest {
             code(),
             Optional.of(last),
             DESCRIBED,
-            beneficiary()
+            beneficiary(),
+            responsible()
         );
 
         assertEquals(new TaskCode(code(), 33), task.getCode());
@@ -195,8 +200,16 @@ class PlanningAggregatesTest {
     @Test
     void aFollowUpTaskIsPlannedForABeneficiary() {
         assertThrows(
-            MissingBeneficiaryIdException.class,
-            () -> BeneficiaryFollowUpTask.define(newTaskId(), newActivityId(), code(), Optional.empty(), DESCRIBED, null)
+            MissingBeneficiaryException.class,
+            () -> BeneficiaryFollowUpTask.define(newTaskId(), newActivityId(), code(), Optional.empty(), DESCRIBED, null, responsible())
+        );
+    }
+
+    @Test
+    void aFollowUpTaskHasSomeoneResponsibleForIt() {
+        assertThrows(
+            MissingResponsibleException.class,
+            () -> BeneficiaryFollowUpTask.define(newTaskId(), newActivityId(), code(), Optional.empty(), DESCRIBED, beneficiary(), null)
         );
     }
 
@@ -220,7 +233,8 @@ class PlanningAggregatesTest {
 
         assertEquals(TaskStatus.PENDING, task.getStatus());
         assertNull(task.getSubmissionId());
-        assertEquals(beneficiary(), task.getBeneficiaryId());
+        assertEquals(beneficiary(), task.getBeneficiary());
+        assertEquals(responsible(), task.getResponsible());
         assertNull(task.getExecutionDate());
     }
 
@@ -347,7 +361,8 @@ class PlanningAggregatesTest {
             code(),
             Optional.empty(),
             DESCRIBED,
-            beneficiary()
+            beneficiary(),
+            responsible()
         );
 
         TaskDefined defined = assertInstanceOf(TaskDefined.class, task.pullDomainEvents().getFirst());
@@ -484,6 +499,7 @@ class PlanningAggregatesTest {
             code,
             DESCRIBED,
             beneficiary(),
+            responsible(),
             TaskStatus.PENDING,
             null,
             null
@@ -534,7 +550,11 @@ class PlanningAggregatesTest {
         return new MeasurementUnit("beneficiarios con visita de seguimiento");
     }
 
-    private static BeneficiaryId beneficiary() {
-        return new BeneficiaryId("DNI:12345678");
+    private static BeneficiaryLegalDocument beneficiary() {
+        return new BeneficiaryLegalDocument(LegalDocumentType.DNI, "12345678");
+    }
+
+    private static PersonId responsible() {
+        return new PersonId(UUID.fromString("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"));
     }
 }

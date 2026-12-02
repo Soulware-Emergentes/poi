@@ -15,7 +15,8 @@ import lat.soulware.poi.shared.domain.model.exceptions.UnrecognizedRoleException
 public enum Role {
     PLANNER("planner"),
     ANALYST("analyst"),
-    ADMIN("admin");
+    ADMIN("admin"),
+    MEMBER("member");
 
     private final String claimValue;
 

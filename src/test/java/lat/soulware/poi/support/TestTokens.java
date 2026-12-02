@@ -69,9 +69,29 @@ public final class TestTokens {
     }
 
     /**
+     * @param subject the person's directory account GUID
+     * @param role    the poi role the person acts as, such as {@code member}
+     * @return a person's access token for poi, acting in that role
+     */
+    public static String person(UUID subject, String role) {
+        return issue(ISSUER, AUDIENCE, "user", subject.toString(), "openid", List.of(role));
+    }
+
+    /**
      * @return a token any field of which may differ from what staff issues to a service for poi
      */
     public static String issue(String issuer, String audience, String tokenUse, String subject, String scope) {
+        return issue(issuer, audience, tokenUse, subject, scope, null);
+    }
+
+    private static String issue(
+        String issuer,
+        String audience,
+        String tokenUse,
+        String subject,
+        String scope,
+        List<String> roles
+    ) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
             .issuer(issuer)
@@ -82,6 +102,11 @@ public final class TestTokens {
             .expiresAt(now.plusSeconds(300))
             .claim("token_use", tokenUse)
             .claim("scope", scope)
+            .claims(all -> {
+                if (roles != null) {
+                    all.put("roles", roles);
+                }
+            })
             .build();
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).build();
 

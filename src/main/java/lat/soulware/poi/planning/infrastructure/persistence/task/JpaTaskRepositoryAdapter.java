@@ -12,9 +12,11 @@ import lat.soulware.poi.planning.domain.model.aggregates.BeneficiaryFollowUpTask
 import lat.soulware.poi.planning.domain.model.aggregates.Task;
 import lat.soulware.poi.planning.domain.model.exceptions.TaskNotFoundException;
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityId;
-import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryId;
+import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryLegalDocument;
 import lat.soulware.poi.planning.domain.model.valueobjects.Description;
 import lat.soulware.poi.planning.domain.model.valueobjects.ExecutionDate;
+import lat.soulware.poi.planning.domain.model.valueobjects.LegalDocumentType;
+import lat.soulware.poi.planning.domain.model.valueobjects.PersonId;
 import lat.soulware.poi.planning.domain.model.valueobjects.SubmissionId;
 import lat.soulware.poi.planning.domain.model.valueobjects.TaskCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.TaskId;
@@ -88,7 +90,9 @@ public class JpaTaskRepositoryAdapter
             followUp.getStatus().name(),
             submissionId,
             executionDate,
-            followUp.getBeneficiaryId().value()
+            followUp.getBeneficiary().type().name(),
+            followUp.getBeneficiary().number(),
+            followUp.getResponsible().value()
         );
     }
 
@@ -111,7 +115,11 @@ public class JpaTaskRepositoryAdapter
             new ActivityId(entity.getActivityId()),
             TaskCode.parse(entity.getCode()),
             new Description(entity.getDescription()),
-            new BeneficiaryId(entity.getBeneficiaryId()),
+            new BeneficiaryLegalDocument(
+                LegalDocumentType.valueOf(entity.getBeneficiaryDocumentType()),
+                entity.getBeneficiaryDocumentNumber()
+            ),
+            new PersonId(entity.getResponsibleId()),
             TaskStatus.valueOf(entity.getStatus()),
             submissionId,
             executionDate

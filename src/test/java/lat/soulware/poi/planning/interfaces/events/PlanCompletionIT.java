@@ -97,8 +97,9 @@ class PlanCompletionIT extends PostgresIntegrationTest {
     /** Defines a task under the activity and waits until the plan counts it open. @return its code */
     private String defineTask() throws Exception {
         int open = this.openTaskCount();
-        String body = this.define("/api/v1/tasks", """
-            {"activityId": "%s", "description": "Visita de seguimiento", "beneficiaryId": "DNI:12345678"}"""
+        String body = this.define("/api/v1/beneficiary-follow-ups", """
+            {"activityId": "%s", "description": "Visita de seguimiento", "beneficiaryDocumentType": "DNI", "beneficiaryDocumentNumber": "12345678",
+             "responsibleId": "7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"}"""
             .formatted(this.activityId)
         ).andReturn()
             .getResponse()

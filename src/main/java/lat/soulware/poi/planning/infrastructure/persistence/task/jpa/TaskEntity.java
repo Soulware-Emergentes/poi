@@ -37,8 +37,14 @@ public class TaskEntity {
     @Column(name = "execution_date")
     private LocalDate executionDate;
 
-    @Column(name = "beneficiary_id")
-    private String beneficiaryId;
+    @Column(name = "beneficiary_document_type")
+    private String beneficiaryDocumentType;
+
+    @Column(name = "beneficiary_document_number")
+    private String beneficiaryDocumentNumber;
+
+    @Column(name = "responsible_id")
+    private UUID responsibleId;
 
     /** For JPA. */
     protected TaskEntity() {
@@ -53,7 +59,9 @@ public class TaskEntity {
         String status,
         UUID submissionId,
         LocalDate executionDate,
-        String beneficiaryId
+        String beneficiaryDocumentType,
+        String beneficiaryDocumentNumber,
+        UUID responsibleId
     ) {
         this.id = id;
         this.activityId = activityId;
@@ -63,7 +71,9 @@ public class TaskEntity {
         this.status = status;
         this.submissionId = submissionId;
         this.executionDate = executionDate;
-        this.beneficiaryId = beneficiaryId;
+        this.beneficiaryDocumentType = beneficiaryDocumentType;
+        this.beneficiaryDocumentNumber = beneficiaryDocumentNumber;
+        this.responsibleId = responsibleId;
     }
 
     public UUID getId() {
@@ -98,7 +108,15 @@ public class TaskEntity {
         return this.executionDate;
     }
 
-    public String getBeneficiaryId() {
-        return this.beneficiaryId;
+    public String getBeneficiaryDocumentType() {
+        return this.beneficiaryDocumentType;
+    }
+
+    public String getBeneficiaryDocumentNumber() {
+        return this.beneficiaryDocumentNumber;
+    }
+
+    public UUID getResponsibleId() {
+        return this.responsibleId;
     }
 }
