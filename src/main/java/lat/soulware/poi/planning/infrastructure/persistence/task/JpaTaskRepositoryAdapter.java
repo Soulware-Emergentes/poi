@@ -9,6 +9,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Repository;
 
 import lat.soulware.poi.planning.domain.model.aggregates.BeneficiaryFollowUpTask;
+import lat.soulware.poi.planning.domain.model.aggregates.GenericTask;
 import lat.soulware.poi.planning.domain.model.aggregates.Task;
 import lat.soulware.poi.planning.domain.model.exceptions.TaskNotFoundException;
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityId;
@@ -37,6 +38,7 @@ public class JpaTaskRepositoryAdapter
     implements TaskRepository {
 
     private static final String BENEFICIARY_FOLLOW_UP = "BENEFICIARY_FOLLOW_UP";
+    private static final String GENERIC = "GENERIC";
 
     private final TaskJpaRepository delegate;
     private final ApplicationEventPublisher publisher;
@@ -70,38 +72,47 @@ public class JpaTaskRepositoryAdapter
 
     @Override
     protected TaskEntity toEntity(Task aggregate) {
-        if (!(aggregate instanceof BeneficiaryFollowUpTask followUp)) {
-            throw new IllegalStateException("No row kind for " + aggregate.getClass().getName());
-        }
-        boolean isPending = followUp.getSubmissionId() == null;
+        boolean isPending = aggregate.getSubmissionId() == null;
         UUID submissionId = isPending
             ? null
-            : followUp.getSubmissionId().value();
+            : aggregate.getSubmissionId().value();
         LocalDate executionDate = isPending
             ? null
-            : followUp.getExecutionDate().value();
+            : aggregate.getExecutionDate().value();
 
-        return new TaskEntity(
-            followUp.getId().value(),
-            followUp.getActivityId().value(),
-            followUp.getCode().value(),
-            followUp.getDescription().value(),
-            BENEFICIARY_FOLLOW_UP,
-            followUp.getStatus().name(),
-            submissionId,
-            executionDate,
-            followUp.getBeneficiary().type().name(),
-            followUp.getBeneficiary().number(),
-            followUp.getResponsible().value()
-        );
+        return switch (aggregate) {
+            case BeneficiaryFollowUpTask followUp -> new TaskEntity(
+                followUp.getId().value(),
+                followUp.getActivityId().value(),
+                followUp.getCode().value(),
+                followUp.getDescription().value(),
+                BENEFICIARY_FOLLOW_UP,
+                followUp.getStatus().name(),
+                submissionId,
+                executionDate,
+                followUp.getBeneficiary().type().name(),
+                followUp.getBeneficiary().number(),
+                followUp.getResponsible().value()
+            );
+            case GenericTask generic -> new TaskEntity(
+                generic.getId().value(),
+                generic.getActivityId().value(),
+                generic.getCode().value(),
+                generic.getDescription().value(),
+                GENERIC,
+                generic.getStatus().name(),
+                submissionId,
+                executionDate,
+                null,
+                null,
+                generic.getResponsible().value()
+            );
+            default -> throw new IllegalStateException("No row kind for " + aggregate.getClass().getName());
+        };
     }
 
     @Override
     protected Task toAggregate(TaskEntity entity) {
-        boolean isFollowUp = BENEFICIARY_FOLLOW_UP.equals(entity.getKind());
-        if (!isFollowUp) {
-            throw new IllegalStateException("Unknown task kind " + entity.getKind());
-        }
         boolean isPending = entity.getSubmissionId() == null;
         SubmissionId submissionId = isPending
             ? null
@@ -110,20 +121,33 @@ public class JpaTaskRepositoryAdapter
             ? null
             : new ExecutionDate(entity.getExecutionDate());
 
-        return BeneficiaryFollowUpTask.reconstitute(
-            new TaskId(entity.getId()),
-            new ActivityId(entity.getActivityId()),
-            TaskCode.parse(entity.getCode()),
-            new Description(entity.getDescription()),
-            new BeneficiaryLegalDocument(
-                LegalDocumentType.valueOf(entity.getBeneficiaryDocumentType()),
-                entity.getBeneficiaryDocumentNumber()
-            ),
-            new PersonId(entity.getResponsibleId()),
-            TaskStatus.valueOf(entity.getStatus()),
-            submissionId,
-            executionDate
-        );
+        return switch (entity.getKind()) {
+            case BENEFICIARY_FOLLOW_UP -> BeneficiaryFollowUpTask.reconstitute(
+                new TaskId(entity.getId()),
+                new ActivityId(entity.getActivityId()),
+                TaskCode.parse(entity.getCode()),
+                new Description(entity.getDescription()),
+                new BeneficiaryLegalDocument(
+                    LegalDocumentType.valueOf(entity.getBeneficiaryDocumentType()),
+                    entity.getBeneficiaryDocumentNumber()
+                ),
+                new PersonId(entity.getResponsibleId()),
+                TaskStatus.valueOf(entity.getStatus()),
+                submissionId,
+                executionDate
+            );
+            case GENERIC -> GenericTask.reconstitute(
+                new TaskId(entity.getId()),
+                new ActivityId(entity.getActivityId()),
+                TaskCode.parse(entity.getCode()),
+                new Description(entity.getDescription()),
+                new PersonId(entity.getResponsibleId()),
+                TaskStatus.valueOf(entity.getStatus()),
+                submissionId,
+                executionDate
+            );
+            default -> throw new IllegalStateException("Unknown task kind " + entity.getKind());
+        };
     }
 
     @Override
