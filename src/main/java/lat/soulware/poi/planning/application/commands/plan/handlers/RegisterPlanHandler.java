@@ -6,30 +6,31 @@ import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import lat.soulware.poi.planning.application.commands.plan.intent.DefinePlan;
+import lat.soulware.poi.planning.application.commands.plan.intent.RegisterPlan;
 import lat.soulware.poi.planning.domain.model.aggregates.Plan;
 import lat.soulware.poi.planning.domain.model.valueobjects.PlanId;
 import lat.soulware.poi.planning.domain.repositories.PlanRepository;
 import lat.soulware.poi.shared.application.commands.handlers.CommandHandler;
 
-/** Defines a plan under a code no other plan carries. */
+/** Registers an approved plan, whole, under a code no other plan carries. */
 @Service
 @Transactional
-public class DefinePlanHandler implements CommandHandler {
+public class RegisterPlanHandler implements CommandHandler {
 
     private final PlanRepository planRepository;
 
-    public DefinePlanHandler(PlanRepository planRepository) {
+    public RegisterPlanHandler(PlanRepository planRepository) {
         this.planRepository = planRepository;
     }
 
-    public PlanId handle(DefinePlan command) {
+    public PlanId handle(RegisterPlan command) {
         Optional<Plan> sameCode = this.planRepository.findByCode(command.code());
-        Plan plan = Plan.define(
+        Plan plan = Plan.register(
             new PlanId(UUID.randomUUID()),
             command.code(),
             command.name(),
             command.description(),
+            command.objectives(),
             sameCode
         );
 

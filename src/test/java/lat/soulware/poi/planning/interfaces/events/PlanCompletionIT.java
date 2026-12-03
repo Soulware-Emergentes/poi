@@ -38,7 +38,7 @@ import lat.soulware.poi.support.TestTokens;
 @AutoConfigureMockMvc
 class PlanCompletionIT extends PostgresIntegrationTest {
 
-    private static final String PERSON = "Bearer " + TestTokens.person(UUID.randomUUID());
+    private static final String PERSON = "Bearer " + TestTokens.person(UUID.randomUUID(), "planner");
     private static final String SGT = "Bearer " + TestTokens.service("tasks.read", "tasks.write");
     private static final Duration LISTENER_DEADLINE = Duration.ofSeconds(10);
 
@@ -57,18 +57,17 @@ class PlanCompletionIT extends PostgresIntegrationTest {
         this.jdbc.update("DELETE FROM objectives");
         this.jdbc.update("DELETE FROM plans");
 
-        String planId = this.idOf(this.define("/api/v1/plans", """
-            {"code": "2025-2030", "name": "Plan 2025-2030", "description": "Plan operativo institucional"}"""
-        ));
-        String objectiveId = this.idOf(this.define("/api/v1/plans/%s/objectives".formatted(planId), """
-            {"name": "Monitoreo", "description": "Monitoreo de beneficiarios"}"""
-        ));
-        this.activityId = this.idOf(this.define(
-            "/api/v1/plans/%s/objectives/%s/activities".formatted(planId, objectiveId),
-            """
-            {"name": "Seguimiento a beneficiarios", "description": "Visitas de seguimiento a beneficiarios",
-             "measurementUnit": "beneficiarios con visita de seguimiento", "target": 2}"""
-        ));
+        String plan = this.define("/api/v1/plans", """
+            {"code": "2025-2030", "name": "Plan 2025-2030", "description": "Plan operativo institucional", "objectives": [
+              {"name": "Monitoreo", "description": "Monitoreo de beneficiarios", "activities": [
+                {"name": "Seguimiento a beneficiarios", "description": "Visitas de seguimiento a beneficiarios",
+                 "measurementUnit": "beneficiarios con visita de seguimiento", "target": 2}
+              ]}
+            ]}"""
+        ).andReturn()
+            .getResponse()
+            .getContentAsString();
+        this.activityId = JsonPath.read(plan, "$.objectives[0].activities[0].id");
     }
 
     @Test
@@ -138,14 +137,6 @@ class PlanCompletionIT extends PostgresIntegrationTest {
                 .content(body)
             )
             .andExpect(status().isCreated());
-    }
-
-    private String idOf(ResultActions defined) throws Exception {
-        String body = defined.andReturn()
-            .getResponse()
-            .getContentAsString();
-
-        return JsonPath.read(body, "$.id");
     }
 
     /** @return whether the plan, its objective and its activity are complete, in that order */
