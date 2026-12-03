@@ -19,24 +19,30 @@ import lat.soulware.poi.planning.domain.model.entities.Objective;
 import lat.soulware.poi.planning.domain.model.events.TaskCompleted;
 import lat.soulware.poi.planning.domain.model.events.TaskDefined;
 import lat.soulware.poi.planning.domain.model.exceptions.ActivityNotFoundException;
-import lat.soulware.poi.planning.domain.model.exceptions.MissingBeneficiaryIdException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingBeneficiaryException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingResponsibleException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingDescriptionException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingNameException;
 import lat.soulware.poi.planning.domain.model.exceptions.MissingTargetException;
-import lat.soulware.poi.planning.domain.model.exceptions.ObjectiveNotFoundException;
+import lat.soulware.poi.planning.domain.model.exceptions.ObjectiveWithoutActivitiesException;
 import lat.soulware.poi.planning.domain.model.exceptions.PlanCodeTakenException;
+import lat.soulware.poi.planning.domain.model.exceptions.PlanWithoutObjectivesException;
 import lat.soulware.poi.planning.domain.model.exceptions.TaskNotDeliveredException;
 import lat.soulware.poi.planning.domain.model.exceptions.TaskNotPendingException;
 import lat.soulware.poi.planning.domain.model.exceptions.TaskWithoutActivityException;
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.ActivityId;
-import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryId;
+import lat.soulware.poi.planning.domain.model.valueobjects.ActivityOutline;
+import lat.soulware.poi.planning.domain.model.valueobjects.BeneficiaryLegalDocument;
 import lat.soulware.poi.planning.domain.model.valueobjects.Description;
 import lat.soulware.poi.planning.domain.model.valueobjects.ExecutionDate;
+import lat.soulware.poi.planning.domain.model.valueobjects.LegalDocumentType;
 import lat.soulware.poi.planning.domain.model.valueobjects.MeasurementUnit;
+import lat.soulware.poi.planning.domain.model.valueobjects.PersonId;
 import lat.soulware.poi.planning.domain.model.valueobjects.Name;
 import lat.soulware.poi.planning.domain.model.valueobjects.ObjectiveCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.ObjectiveId;
+import lat.soulware.poi.planning.domain.model.valueobjects.ObjectiveOutline;
 import lat.soulware.poi.planning.domain.model.valueobjects.PlanCode;
 import lat.soulware.poi.planning.domain.model.valueobjects.PlanId;
 import lat.soulware.poi.planning.domain.model.valueobjects.SubmissionId;
@@ -58,33 +64,51 @@ class PlanningAggregatesTest {
 
     private static final Name NAMED = new Name("Seguimiento a beneficiarios");
     private static final Description DESCRIBED = new Description("Visitas de seguimiento a beneficiarios");
-
     @Test
     void aPlanNeedsAName() {
-        assertThrows(MissingNameException.class, () -> Plan.define(newPlanId(), planCode(), null, DESCRIBED, Optional.empty()));
-    }
-
-    @Test
-    void aPlanNeedsADescription() {
-        assertThrows(MissingDescriptionException.class, () -> Plan.define(newPlanId(), planCode(), NAMED, null, Optional.empty()));
-    }
-
-    @Test
-    void aPlanCodeIsCarriedByOnePlan() {
-        Plan holder = Plan.define(newPlanId(), planCode(), NAMED, DESCRIBED, Optional.empty());
-
         assertThrows(
-            PlanCodeTakenException.class,
-            () -> Plan.define(newPlanId(), planCode(), NAMED, DESCRIBED, Optional.of(holder))
+            MissingNameException.class,
+            () -> Plan.register(newPlanId(), planCode(), null, DESCRIBED, List.of(objective(activity())), Optional.empty())
         );
     }
 
     @Test
-    void aPlanNumbersItsObjectivesInTheOrderItDefinesThem() {
-        Plan plan = newPlan();
+    void aPlanNeedsADescription() {
+        assertThrows(
+            MissingDescriptionException.class,
+            () -> Plan.register(newPlanId(), planCode(), NAMED, null, List.of(objective(activity())), Optional.empty())
+        );
+    }
 
-        plan.defineObjective(newObjectiveId(), NAMED, DESCRIBED);
-        plan.defineObjective(newObjectiveId(), NAMED, DESCRIBED);
+    @Test
+    void aPlanCodeIsCarriedByOnePlan() {
+        Plan holder = registered(objective(activity()));
+
+        assertThrows(
+            PlanCodeTakenException.class,
+            () -> Plan.register(newPlanId(), planCode(), NAMED, DESCRIBED, List.of(objective(activity())), Optional.of(holder))
+        );
+    }
+
+    @Test
+    void aPlanIsRegisteredWithAnObjective() {
+        assertThrows(
+            PlanWithoutObjectivesException.class,
+            () -> Plan.register(newPlanId(), planCode(), NAMED, DESCRIBED, List.of(), Optional.empty())
+        );
+    }
+
+    @Test
+    void anObjectiveIsRegisteredWithAnActivity() {
+        assertThrows(
+            ObjectiveWithoutActivitiesException.class,
+            () -> new ObjectiveOutline(newObjectiveId(), NAMED, DESCRIBED, List.of())
+        );
+    }
+
+    @Test
+    void aPlanNumbersItsObjectivesInTheOrderTheyAreGiven() {
+        Plan plan = registered(objective(activity()), objective(activity()));
 
         assertEquals(
             List.of("2025-2030-01", "2025-2030-02"),
@@ -93,13 +117,8 @@ class PlanningAggregatesTest {
     }
 
     @Test
-    void anObjectiveNumbersItsActivitiesInTheOrderItDefinesThem() {
-        Plan plan = newPlan();
-        ObjectiveId objectiveId = newObjectiveId();
-        plan.defineObjective(objectiveId, NAMED, DESCRIBED);
-
-        plan.defineActivity(objectiveId, newActivityId(), NAMED, DESCRIBED, unit(), new Target(10));
-        plan.defineActivity(objectiveId, newActivityId(), NAMED, DESCRIBED, unit(), new Target(10));
+    void anObjectiveNumbersItsActivitiesInTheOrderTheyAreGiven() {
+        Plan plan = registered(objective(activity(), activity()));
 
         assertEquals(
             List.of("2025-2030-01-01", "2025-2030-01-02"),
@@ -108,32 +127,17 @@ class PlanningAggregatesTest {
     }
 
     @Test
-    void anActivityGoesUnderAnObjectiveOfThePlan() {
-        Plan plan = newPlan();
-
-        assertThrows(
-            ObjectiveNotFoundException.class,
-            () -> plan.defineActivity(newObjectiveId(), newActivityId(), NAMED, DESCRIBED, unit(), new Target(10))
-        );
-    }
-
-    @Test
     void anActivityIsSetAgainstATarget() {
-        Plan plan = newPlan();
-        ObjectiveId objectiveId = newObjectiveId();
-        plan.defineObjective(objectiveId, NAMED, DESCRIBED);
+        ActivityOutline untargeted = new ActivityOutline(newActivityId(), NAMED, DESCRIBED, unit(), null);
 
-        assertThrows(
-            MissingTargetException.class,
-            () -> plan.defineActivity(objectiveId, newActivityId(), NAMED, DESCRIBED, unit(), null)
-        );
+        assertThrows(MissingTargetException.class, () -> registered(objective(untargeted)));
     }
 
     @Test
     void aTaskIsPlannedUnderAnActivity() {
         assertThrows(
             TaskWithoutActivityException.class,
-            () -> BeneficiaryFollowUpTask.define(newTaskId(), null, code(), Optional.empty(), DESCRIBED, beneficiary())
+            () -> BeneficiaryFollowUpTask.define(newTaskId(), null, code(), Optional.empty(), DESCRIBED, beneficiary(), responsible())
         );
     }
 
@@ -145,7 +149,8 @@ class PlanningAggregatesTest {
             code(),
             Optional.empty(),
             DESCRIBED,
-            beneficiary()
+            beneficiary(),
+            responsible()
         );
 
         assertEquals(new TaskCode(code(), 1), task.getCode());
@@ -161,7 +166,8 @@ class PlanningAggregatesTest {
             code(),
             Optional.of(last),
             DESCRIBED,
-            beneficiary()
+            beneficiary(),
+            responsible()
         );
 
         assertEquals(new TaskCode(code(), 33), task.getCode());
@@ -195,8 +201,16 @@ class PlanningAggregatesTest {
     @Test
     void aFollowUpTaskIsPlannedForABeneficiary() {
         assertThrows(
-            MissingBeneficiaryIdException.class,
-            () -> BeneficiaryFollowUpTask.define(newTaskId(), newActivityId(), code(), Optional.empty(), DESCRIBED, null)
+            MissingBeneficiaryException.class,
+            () -> BeneficiaryFollowUpTask.define(newTaskId(), newActivityId(), code(), Optional.empty(), DESCRIBED, null, responsible())
+        );
+    }
+
+    @Test
+    void aFollowUpTaskHasSomeoneResponsibleForIt() {
+        assertThrows(
+            MissingResponsibleException.class,
+            () -> BeneficiaryFollowUpTask.define(newTaskId(), newActivityId(), code(), Optional.empty(), DESCRIBED, beneficiary(), null)
         );
     }
 
@@ -220,7 +234,8 @@ class PlanningAggregatesTest {
 
         assertEquals(TaskStatus.PENDING, task.getStatus());
         assertNull(task.getSubmissionId());
-        assertEquals(beneficiary(), task.getBeneficiaryId());
+        assertEquals(beneficiary(), task.getBeneficiary());
+        assertEquals(responsible(), task.getResponsible());
         assertNull(task.getExecutionDate());
     }
 
@@ -347,7 +362,8 @@ class PlanningAggregatesTest {
             code(),
             Optional.empty(),
             DESCRIBED,
-            beneficiary()
+            beneficiary(),
+            responsible()
         );
 
         TaskDefined defined = assertInstanceOf(TaskDefined.class, task.pullDomainEvents().getFirst());
@@ -372,22 +388,17 @@ class PlanningAggregatesTest {
 
     @Test
     void nothingIsCompleteBeforeItHasWorkUnderIt() {
-        Plan plan = newPlan();
-        assertFalse(plan.isComplete());
+        Plan plan = registered(objective(activity()));
 
-        ObjectiveId objectiveId = newObjectiveId();
-        plan.defineObjective(objectiveId, NAMED, DESCRIBED);
-        assertFalse(onlyObjective(plan).isComplete());
-
-        plan.defineActivity(objectiveId, newActivityId(), NAMED, DESCRIBED, unit(), new Target(10));
         assertFalse(onlyActivity(plan).isComplete());
+        assertFalse(onlyObjective(plan).isComplete());
         assertFalse(plan.isComplete());
     }
 
     @Test
     void completingTheLastOpenTaskCompletesTheActivityItsObjectiveAndThePlan() {
-        Plan plan = newPlan();
-        ActivityId activityId = planWithOneActivity(plan);
+        ActivityId activityId = newActivityId();
+        Plan plan = registered(objective(activity(activityId)));
         TaskId first = newTaskId();
         TaskId second = newTaskId();
         plan.trackTask(activityId, first);
@@ -404,8 +415,8 @@ class PlanningAggregatesTest {
 
     @Test
     void aTaskDefinedAfterCompletionOpensEverythingAgain() {
-        Plan plan = newPlan();
-        ActivityId activityId = planWithOneActivity(plan);
+        ActivityId activityId = newActivityId();
+        Plan plan = registered(objective(activity(activityId)));
         TaskId done = newTaskId();
         plan.trackTask(activityId, done);
         plan.recordTaskCompletion(activityId, done);
@@ -419,8 +430,8 @@ class PlanningAggregatesTest {
 
     @Test
     void hearingOfTheSameTaskTwiceChangesNothing() {
-        Plan plan = newPlan();
-        ActivityId activityId = planWithOneActivity(plan);
+        ActivityId activityId = newActivityId();
+        Plan plan = registered(objective(activity(activityId)));
         TaskId taskId = newTaskId();
 
         plan.trackTask(activityId, taskId);
@@ -433,12 +444,8 @@ class PlanningAggregatesTest {
 
     @Test
     void anObjectiveWaitsForEveryActivity() {
-        Plan plan = newPlan();
-        ObjectiveId objectiveId = newObjectiveId();
-        plan.defineObjective(objectiveId, NAMED, DESCRIBED);
         ActivityId done = newActivityId();
-        plan.defineActivity(objectiveId, done, NAMED, DESCRIBED, unit(), new Target(10));
-        plan.defineActivity(objectiveId, newActivityId(), NAMED, DESCRIBED, unit(), new Target(10));
+        Plan plan = registered(objective(activity(done), activity()));
         TaskId taskId = newTaskId();
         plan.trackTask(done, taskId);
 
@@ -450,18 +457,26 @@ class PlanningAggregatesTest {
 
     @Test
     void aTaskIsTrackedUnderAnActivityOfThePlan() {
-        Plan plan = newPlan();
+        Plan plan = registered(objective(activity()));
 
         assertThrows(ActivityNotFoundException.class, () -> plan.trackTask(newActivityId(), newTaskId()));
     }
 
-    /** Defines one objective with one activity under it, and returns the activity's identity. */
-    private static ActivityId planWithOneActivity(Plan plan) {
-        ObjectiveId objectiveId = newObjectiveId();
-        ActivityId activityId = newActivityId();
-        plan.defineObjective(objectiveId, NAMED, DESCRIBED);
-        plan.defineActivity(objectiveId, activityId, NAMED, DESCRIBED, unit(), new Target(10));
-        return activityId;
+    /** A plan registered with these objectives, under the code every test uses. */
+    private static Plan registered(ObjectiveOutline... objectives) {
+        return Plan.register(newPlanId(), planCode(), NAMED, DESCRIBED, List.of(objectives), Optional.empty());
+    }
+
+    private static ObjectiveOutline objective(ActivityOutline... activities) {
+        return new ObjectiveOutline(newObjectiveId(), NAMED, DESCRIBED, List.of(activities));
+    }
+
+    private static ActivityOutline activity() {
+        return activity(newActivityId());
+    }
+
+    private static ActivityOutline activity(ActivityId id) {
+        return new ActivityOutline(id, NAMED, DESCRIBED, unit(), new Target(10));
     }
 
     private static Objective onlyObjective(Plan plan) {
@@ -484,14 +499,11 @@ class PlanningAggregatesTest {
             code,
             DESCRIBED,
             beneficiary(),
+            responsible(),
             TaskStatus.PENDING,
             null,
             null
         );
-    }
-
-    private static Plan newPlan() {
-        return Plan.define(newPlanId(), planCode(), NAMED, DESCRIBED, Optional.empty());
     }
 
     private static PlanId newPlanId() {
@@ -534,7 +546,11 @@ class PlanningAggregatesTest {
         return new MeasurementUnit("beneficiarios con visita de seguimiento");
     }
 
-    private static BeneficiaryId beneficiary() {
-        return new BeneficiaryId("DNI:12345678");
+    private static BeneficiaryLegalDocument beneficiary() {
+        return new BeneficiaryLegalDocument(LegalDocumentType.DNI, "12345678");
+    }
+
+    private static PersonId responsible() {
+        return new PersonId(UUID.fromString("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"));
     }
 }

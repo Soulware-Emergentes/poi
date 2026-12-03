@@ -1,34 +1,33 @@
 package lat.soulware.poi.planning.interfaces.rest.task;
 
-import org.springframework.http.HttpStatus;
+import java.util.UUID;
+
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 import io.swagger.v3.oas.annotations.Operation;
 
 import lat.soulware.poi.planning.application.commands.task.TaskCommandService;
-import lat.soulware.poi.planning.application.queries.plans.PlanQueryService;
 import lat.soulware.poi.planning.application.queries.tasks.TaskQueryService;
-import lat.soulware.poi.planning.domain.model.valueobjects.TaskId;
 import lat.soulware.poi.planning.interfaces.rest.task.mappers.TaskWireMapper;
-import lat.soulware.poi.planning.interfaces.rest.task.requests.DefineBeneficiaryFollowUpTaskRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.requests.RegisterDeliveryRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.requests.RelinkDeliveryRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.requests.ReviewedDeliveryRequest;
 import lat.soulware.poi.planning.interfaces.rest.task.responses.PendingTasksResponse;
 import lat.soulware.poi.planning.interfaces.rest.task.responses.TaskResponse;
 import lat.soulware.poi.planning.interfaces.rest.task.responses.TasksPageResponse;
+import lat.soulware.poi.shared.interfaces.rest.security.Caller;
 
 /**
- * The tasks of the operational plan. People define them, one follow-up visit at a time under an
- * activity, whose code is read from the plans before the task is numbered after it, and page
- * through them.
+ * The tasks of the operational plan, of every kind, with what every kind has: people page through
+ * them, a planner, an analyst or an admin through every task and a member through their own. Each
+ * kind is defined and read with what it adds under its own resource, such as
+ * {@code /api/v1/beneficiary-follow-ups}.
  *
  * <p>Other systems deliver them. A delivery is registered when
  * work is submitted, which takes the task off the pending list, and reviewed later: confirmed, which
@@ -37,8 +36,7 @@ import lat.soulware.poi.planning.interfaces.rest.task.responses.TasksPageRespons
  * evidence belongs to, swapping with the delivery that task held; the answer is the task the delivery
  * left, which names the swapped submission when there was one.
  *
- * <p>Defining answers with the task it created, and registering, confirming and rejecting a delivery
- * with the task as it stands afterward.
+ * <p>Registering, confirming and rejecting a delivery answer with the task as it stands afterward.
  */
 @RestController
 @RequestMapping("/api/v1/tasks")
@@ -46,45 +44,32 @@ public class TaskController {
 
     private final TaskCommandService taskCommandService;
     private final TaskQueryService taskQueryService;
-    private final PlanQueryService planQueryService;
 
     public TaskController(
         TaskCommandService taskCommandService,
-        TaskQueryService taskQueryService,
-        PlanQueryService planQueryService
+        TaskQueryService taskQueryService
     ) {
         this.taskCommandService = taskCommandService;
         this.taskQueryService = taskQueryService;
-        this.planQueryService = planQueryService;
     }
 
-    @Operation(summary = "Returns a paginated set of tasks")
+    @Operation(summary = "Returns a paginated set of tasks: every task to a planner, an analyst or an admin, "
+        + "and a member's own to a member")
     @GetMapping
     public TasksPageResponse page(
+        Caller caller,
         @RequestParam(required = false) String status,
         @RequestParam(required = false) String code,
         @RequestParam(required = false) String activityCode,
+        @RequestParam(required = false) UUID responsibleId,
         @RequestParam(defaultValue = "executionDate") String sort,
         @RequestParam(defaultValue = "desc") String direction,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "10") int size
     ) {
         return TaskWireMapper.toTasksPageResponse(this.taskQueryService.page(
-            TaskWireMapper.toTasksPage(status, code, activityCode, sort, direction, page, size)
+            TaskWireMapper.toTasksPage(caller, status, code, activityCode, responsibleId, sort, direction, page, size)
         ));
-    }
-
-    @Operation(summary = "Defines a beneficiary follow-up task under an activity and returns it")
-    @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public TaskResponse defineBeneficiaryFollowUp(@RequestBody DefineBeneficiaryFollowUpTaskRequest request) {
-        TaskId defined = this.taskCommandService.defineBeneficiaryFollowUp(
-            TaskWireMapper.toDefineBeneficiaryFollowUpTask(
-            request,
-            this.planQueryService.activity(TaskWireMapper.toActivityById(request))
-        ));
-
-        return TaskWireMapper.toTaskResponse(this.taskQueryService.byId(TaskWireMapper.toTaskById(defined)));
     }
 
     @Operation(summary = "Returns the pending tasks, optionally those of a given activity")

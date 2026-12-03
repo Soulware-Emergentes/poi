@@ -40,7 +40,8 @@ public class DefineBeneficiaryFollowUpTaskHandler implements CommandHandler {
             command.activityCode(),
             lastTask,
             command.description(),
-            command.beneficiaryId()
+            command.beneficiary(),
+            command.responsible()
         );
 
         return this.taskRepository.save(task).getId();

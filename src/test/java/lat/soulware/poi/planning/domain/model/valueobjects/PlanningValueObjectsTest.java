@@ -4,18 +4,22 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.UUID;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import lat.soulware.poi.planning.domain.model.exceptions.BlankBeneficiaryIdException;
 import lat.soulware.poi.planning.domain.model.exceptions.BlankDescriptionException;
+import lat.soulware.poi.planning.domain.model.exceptions.InvalidLegalDocumentNumberException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingLegalDocumentTypeException;
+import lat.soulware.poi.planning.domain.model.exceptions.MissingPersonIdException;
 import lat.soulware.poi.planning.domain.model.exceptions.NonPositiveTargetException;
 
 /**
- * Covers the two shapes of value the planning model guards: text that must say something, and a
- * target that must ask for at least one unit.
+ * Covers the values the planning model guards: text that must say something, a target that must
+ * ask for at least one unit, a beneficiary's legal document, and a person's staff identity.
  */
 class PlanningValueObjectsTest {
 
@@ -28,9 +32,22 @@ class PlanningValueObjectsTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {" "})
-    void aBeneficiaryIdMustNameSomething(String blank) {
-        assertThrows(BlankBeneficiaryIdException.class, () -> new BeneficiaryId(blank));
+    @ValueSource(strings = {"1234567", "123456789", "1234567A"})
+    void aDniIsEightDigits(String number) {
+        assertThrows(
+            InvalidLegalDocumentNumberException.class,
+            () -> new BeneficiaryLegalDocument(LegalDocumentType.DNI, number)
+        );
+    }
+
+    @Test
+    void aLegalDocumentNamesItsType() {
+        assertThrows(MissingLegalDocumentTypeException.class, () -> new BeneficiaryLegalDocument(null, "12345678"));
+    }
+
+    @Test
+    void aPersonIsNamedByTheirStaffIdentity() {
+        assertThrows(MissingPersonIdException.class, () -> new PersonId(null));
     }
 
     @ParameterizedTest
@@ -45,7 +62,10 @@ class PlanningValueObjectsTest {
     }
 
     @Test
-    void beneficiaryIdsNamingTheSameBeneficiaryAreEqual() {
-        assertEquals(new BeneficiaryId("DNI:12345678"), new BeneficiaryId("DNI:12345678"));
+    void legalDocumentsNamingTheSameBeneficiaryAreEqual() {
+        assertEquals(
+            new BeneficiaryLegalDocument(LegalDocumentType.DNI, "12345678"),
+            new BeneficiaryLegalDocument(LegalDocumentType.DNI, "12345678")
+        );
     }
 }

@@ -23,9 +23,9 @@ import lat.soulware.poi.support.PostgresIntegrationTest;
 import lat.soulware.poi.support.TestTokens;
 
 /**
- * Builds the operational plan over HTTP the way a person does from the frontend: a plan, objectives
- * under it, an activity under an objective, and tasks under the activity, each numbered by the level
- * above and answered with what was created, then reads the plan back whole and the tasks as a list.
+ * Registers an approved plan over HTTP the way a planner does from the frontend, whole, then plans
+ * tasks under its activities, and reads the plan back whole and the tasks as a list. Each level is
+ * numbered by the one above, in the order the plan gives it.
  *
  * <p>Each test starts from empty tables.
  */
@@ -33,7 +33,22 @@ import lat.soulware.poi.support.TestTokens;
 @AutoConfigureMockMvc
 class PlanningTreeIT extends PostgresIntegrationTest {
 
-    private static final String PERSON = "Bearer " + TestTokens.person(UUID.randomUUID());
+    private static final String PLANNER = "Bearer " + TestTokens.person(UUID.randomUUID(), "planner");
+    private static final String ANALYST = "Bearer " + TestTokens.person(UUID.randomUUID(), "analyst");
+
+    /** Two objectives, the first pursued through two activities and the second through one. */
+    private static final String OBJECTIVES = """
+        [
+          {"name": "Monitoreo", "description": "Monitoreo de beneficiarios", "activities": [
+            {"name": "Seguimiento a beneficiarios", "description": "Visitas de seguimiento a beneficiarios",
+             "measurementUnit": "beneficiarios con visita de seguimiento", "target": 2500},
+            {"name": "Entrega de insumos", "description": "Entrega de insumos agrícolas",
+             "measurementUnit": "kits", "target": 300}
+          ]},
+          {"name": "Fortalecimiento", "description": "Fortalecimiento de organizaciones", "activities": [
+            {"name": "Talleres", "description": "Talleres con productores", "measurementUnit": "talleres", "target": 12}
+          ]}
+        ]""";
 
     @Autowired
     private MockMvc mockMvc;
@@ -50,77 +65,87 @@ class PlanningTreeIT extends PostgresIntegrationTest {
     }
 
     @Test
-    void eachDefinitionAnswersWithWhatItCreated() throws Exception {
-        this.postPlan("2025-2030")
+    void aPlanIsRegisteredWholeAndAnsweredWithItsTree() throws Exception {
+        this.register("2025-2030", OBJECTIVES, PLANNER)
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.id").isNotEmpty())
             .andExpect(jsonPath("$.code").value("2025-2030"))
-            .andExpect(jsonPath("$.objectives").isEmpty());
-        String planId = this.read("$.plans[0].id");
+            .andExpect(jsonPath("$.objectives[0].code").value("2025-2030-01"))
+            .andExpect(jsonPath("$.objectives[0].name").value("Monitoreo"))
+            .andExpect(jsonPath("$.objectives[0].activities[0].code").value("2025-2030-01-01"))
+            .andExpect(jsonPath("$.objectives[0].activities[0].target").value(2500))
+            .andExpect(jsonPath("$.objectives[0].activities[1].code").value("2025-2030-01-02"))
+            .andExpect(jsonPath("$.objectives[1].code").value("2025-2030-02"))
+            .andExpect(jsonPath("$.objectives[1].activities[0].code").value("2025-2030-02-01"));
+    }
 
-        String objectiveId = this.idOf(this.defineObjective(planId)
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.code").value("2025-2030-01"))
-            .andExpect(jsonPath("$.name").value("Monitoreo"))
-            .andExpect(jsonPath("$.activities").isEmpty())
-        );
-        String activityId = this.idOf(this.defineActivity(planId, objectiveId)
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.code").value("2025-2030-01-01"))
-            .andExpect(jsonPath("$.target").value(2500))
-        );
+    @Test
+    void tasksAreNumberedUnderTheActivityOfTheRegisteredPlan() throws Exception {
+        String activityId = this.firstActivityOf(this.register("2025-2030", OBJECTIVES, PLANNER));
+
         this.defineTask(activityId)
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.code").value("2025-2030-01-01-0001"))
             .andExpect(jsonPath("$.status").value("PENDING"))
-            .andExpect(jsonPath("$.beneficiaryId").value("DNI:12345678"));
-    }
-
-    @Test
-    void eachLevelIsNumberedByTheOneAbove() throws Exception {
-        String planId = this.definePlan("2025-2030");
-        String objectiveId = this.idOf(this.defineObjective(planId));
-        this.defineObjective(planId);
-        String activityId = this.idOf(this.defineActivity(planId, objectiveId));
-        this.defineTask(activityId);
+            .andExpect(jsonPath("$.kind").value("BENEFICIARY_FOLLOW_UP"))
+            .andExpect(jsonPath("$.beneficiary.documentType").value("DNI"))
+            .andExpect(jsonPath("$.beneficiary.documentNumber").value("12345678"))
+            .andExpect(jsonPath("$.responsibleId").value("7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"));
         this.defineTask(activityId);
 
         this.list("/api/v1/plans")
             .andExpect(jsonPath("$.plans[0].code").value("2025-2030"))
-            .andExpect(jsonPath("$.plans[0].objectives[0].code").value("2025-2030-01"))
-            .andExpect(jsonPath("$.plans[0].objectives[1].code").value("2025-2030-02"))
-            .andExpect(jsonPath("$.plans[0].objectives[0].activities[0].code").value("2025-2030-01-01"))
-            .andExpect(jsonPath("$.plans[0].objectives[0].activities[0].target").value(2500));
+            .andExpect(jsonPath("$.plans[0].objectives[1].code").value("2025-2030-02"));
         this.list("/api/v1/tasks?sort=code&direction=asc")
             .andExpect(jsonPath("$.content[0].code").value("2025-2030-01-01-0001"))
             .andExpect(jsonPath("$.content[1].code").value("2025-2030-01-01-0002"))
-            .andExpect(jsonPath("$.content[1].status").value("PENDING"))
             .andExpect(jsonPath("$.totalElements").value(2));
     }
 
     @Test
-    void aLevelUnderAParentThatDoesNotExistIsRefused() throws Exception {
-        String planId = this.definePlan("2025-2030");
+    void aPlanWithoutObjectivesIsRefused() throws Exception {
+        this.register("2025-2030", "[]", PLANNER)
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.message").value("A plan must be registered with at least one objective."));
+        this.list("/api/v1/plans").andExpect(jsonPath("$.plans").isEmpty());
+    }
 
-        this.defineObjective(UUID.randomUUID().toString()).andExpect(status().isNotFound());
-        this.defineActivity(planId, UUID.randomUUID().toString()).andExpect(status().isNotFound());
+    @Test
+    void anObjectiveWithoutActivitiesIsRefused() throws Exception {
+        this.register("2025-2030", """
+            [{"name": "Monitoreo", "description": "Monitoreo de beneficiarios", "activities": []}]""", PLANNER)
+            .andExpect(status().isUnprocessableContent())
+            .andExpect(jsonPath("$.message").value("An objective must be registered with at least one activity."));
+        this.list("/api/v1/plans").andExpect(jsonPath("$.plans").isEmpty());
+    }
+
+    @Test
+    void aTaskUnderAnActivityThatDoesNotExistIsRefused() throws Exception {
+        this.register("2025-2030", OBJECTIVES, PLANNER);
+
         this.defineTask(UUID.randomUUID().toString()).andExpect(status().isNotFound());
     }
 
     @Test
     void aPlanCodeAlreadyTakenIsRefused() throws Exception {
-        this.definePlan("2025-2030");
+        this.register("2025-2030", OBJECTIVES, PLANNER).andExpect(status().isCreated());
 
-        this.postPlan("2025-2030")
+        this.register("2025-2030", OBJECTIVES, PLANNER)
             .andExpect(status().isUnprocessableContent())
             .andExpect(jsonPath("$.status").value(422));
+    }
+
+    @Test
+    void onlyAPlannerRegistersAPlan() throws Exception {
+        this.register("2025-2030", OBJECTIVES, ANALYST).andExpect(status().isForbidden());
+        this.list("/api/v1/plans").andExpect(jsonPath("$.plans").isEmpty());
     }
 
     @Test
     void aServiceCannotDefineTasks() throws Exception {
         String service = "Bearer " + TestTokens.service("tasks.read", "tasks.write");
 
-        this.mockMvc.perform(post("/api/v1/tasks")
+        this.mockMvc.perform(post("/api/v1/beneficiary-follow-ups")
                 .header("Authorization", service)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{}")
@@ -128,65 +153,40 @@ class PlanningTreeIT extends PostgresIntegrationTest {
             .andExpect(status().isForbidden());
     }
 
-    /** @return the new plan's id */
-    private String definePlan(String code) throws Exception {
-        return this.idOf(this.postPlan(code).andExpect(status().isCreated()));
-    }
-
-    /** Reads the id off what a definition answered with. */
-    private String idOf(ResultActions defined) throws Exception {
-        String body = defined.andReturn()
+    /** Reads the id of the first objective's first activity off what a registration answered with. */
+    private String firstActivityOf(ResultActions registered) throws Exception {
+        String body = registered.andExpect(status().isCreated())
+            .andReturn()
             .getResponse()
             .getContentAsString();
 
-        return JsonPath.read(body, "$.id");
+        return JsonPath.read(body, "$.objectives[0].activities[0].id");
     }
 
-    private ResultActions postPlan(String code) throws Exception {
-        return this.define("/api/v1/plans", """
-            {"code": "%s", "name": "Plan %s", "description": "Plan operativo institucional %s"}""".formatted(code, code, code)
-        );
-    }
-
-    private ResultActions defineObjective(String planId) throws Exception {
-        return this.define("/api/v1/plans/%s/objectives".formatted(planId), """
-            {"name": "Monitoreo", "description": "Monitoreo de beneficiarios"}"""
-        );
-    }
-
-    private ResultActions defineActivity(String planId, String objectiveId) throws Exception {
-        return this.define("/api/v1/plans/%s/objectives/%s/activities".formatted(planId, objectiveId), """
-            {"name": "Seguimiento a beneficiarios", "description": "Visitas de seguimiento a beneficiarios",
-             "measurementUnit": "beneficiarios con visita de seguimiento", "target": 2500}"""
+    private ResultActions register(String code, String objectives, String authorization) throws Exception {
+        return this.send("/api/v1/plans", """
+            {"code": "%s", "name": "Plan %s", "description": "Plan operativo institucional %s", "objectives": %s}"""
+            .formatted(code, code, code, objectives), authorization
         );
     }
 
     private ResultActions defineTask(String activityId) throws Exception {
-        return this.define("/api/v1/tasks", """
-            {"activityId": "%s", "description": "Visita de seguimiento", "beneficiaryId": "DNI:12345678"}""".formatted(activityId)
+        return this.send("/api/v1/beneficiary-follow-ups", """
+            {"activityId": "%s", "description": "Visita de seguimiento", "beneficiaryDocumentType": "DNI", "beneficiaryDocumentNumber": "12345678",
+             "responsibleId": "7b3f2a10-5c4d-4e8f-9a1b-2c3d4e5f6a70"}""".formatted(activityId), PLANNER
         );
     }
 
-    private ResultActions define(String path, String body) throws Exception {
+    private ResultActions send(String path, String body, String authorization) throws Exception {
         return this.mockMvc.perform(post(path)
-            .header("Authorization", PERSON)
+            .header("Authorization", authorization)
             .contentType(MediaType.APPLICATION_JSON)
             .content(body)
         );
     }
 
     private ResultActions list(String path) throws Exception {
-        return this.mockMvc.perform(get(path).header("Authorization", PERSON))
+        return this.mockMvc.perform(get(path).header("Authorization", PLANNER))
             .andExpect(status().isOk());
-    }
-
-    /** Reads one value off the plans list. */
-    private String read(String path) throws Exception {
-        String plans = this.list("/api/v1/plans")
-            .andReturn()
-            .getResponse()
-            .getContentAsString();
-
-        return JsonPath.read(plans, path);
     }
 }
